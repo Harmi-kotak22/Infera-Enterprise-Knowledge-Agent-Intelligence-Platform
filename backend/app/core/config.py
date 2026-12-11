@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str | None = None
     SUPABASE_JWT_AUDIENCE: str = "authenticated"
     SUPABASE_SERVICE_ROLE_KEY: SecretStr | None = None
+    SUPABASE_DOCUMENT_BUCKET: str = "infera-documents"
+    DOCUMENTS_MAX_FILE_SIZE_BYTES: int = Field(default=20 * 1024 * 1024, ge=1)
+    DOCUMENTS_MAX_BATCH_FILES: int = Field(default=10, ge=1)
+    DOCUMENTS_MAX_BATCH_SIZE_BYTES: int = Field(default=100 * 1024 * 1024, ge=1)
 
     FRONTEND_BASE_URL: AnyHttpUrl = "http://localhost:5173"
     ORGANIZATION_INVITATION_EXPIRATION_HOURS: int = Field(default=72, ge=1, le=720)
