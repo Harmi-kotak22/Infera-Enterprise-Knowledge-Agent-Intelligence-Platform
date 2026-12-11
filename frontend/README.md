@@ -1,16 +1,56 @@
-# React + Vite
+# Infera frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The Phase 1 React application runs from this directory. It uses Supabase Auth
+for email/password registration and login, and the FastAPI `/api/v1` endpoints
+for organization registration and approval, workspace capabilities, and
+organization invitations.
 
-Currently, two official plugins are available:
+## Configure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Create or update `frontend/.env` with:
 
-## React Compiler
+```env
+VITE_API_BASE_URL=http://localhost:8000/api/v1
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Vite reads environment files from this directory. Use only a Supabase
+publishable/anon key here. Never put a service-role key or database credential
+in frontend environment variables.
 
-## Expanding the ESLint configuration
+Configure Supabase Auth email confirmation and allowed redirect URLs in the
+Supabase project settings. The client persists sessions and refreshes access
+tokens through the Supabase SDK.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Run
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Build and lint with `npm run build` and `npm run lint`.
+
+## Phase 1 scope
+
+Available pages are Sign In, Organization Registration and Status, Invitation
+Acceptance, Platform Administration, Overview, Team Members, Organization
+Settings, and My Profile. Knowledge Assistant, Document Library, Ingestion &
+Indexing, Retrieval Playground, Evaluation Lab, and AI Agents are marked Coming
+Soon.
+
+Organization workspace access is granted only after registration approval or
+invitation acceptance. Organization administrators create manual invitation
+links; links are shown only when generated and are not returned in invitation
+history. Platform administrators are identified by the backend capability
+response, not by frontend role data.
+
+The invitation validation API currently returns the organization name and
+expiration, but not the invited email or assigned role. The invitation page
+discloses this limitation, asks invitees to use their invited address, and lets
+the backend enforce the email and assigned role during acceptance.
+
+Configure Supabase Auth confirmation redirects to the frontend origin, and
+allow `/register-organization` and `/accept-invitation` as redirect paths.
