@@ -2,8 +2,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import AnyHttpUrl, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -19,16 +19,19 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str
 
+    SUPABASE_URL: str | None = None
+    SUPABASE_ANON_KEY: str | None = None
+    SUPABASE_JWT_SECRET: str | None = None
+    SUPABASE_JWT_AUDIENCE: str = "authenticated"
+    SUPABASE_SERVICE_ROLE_KEY: SecretStr | None = None
+
+    FRONTEND_BASE_URL: AnyHttpUrl = "http://localhost:5173"
+    ORGANIZATION_INVITATION_EXPIRATION_HOURS: int = Field(default=72, ge=1, le=720)
+
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 2
     DB_POOL_TIMEOUT: int = 30
     DB_POOL_RECYCLE: int = 1800
-
-    model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore"

@@ -52,6 +52,16 @@ The backend manages business logic, authorization, database access and AI provid
 
 ## Current Implementation Status
 
-The project foundation includes the frontend, backend configuration, health-check API and initial automated tests once verified.
+Phase 1 backend identity and organization management includes Supabase Auth
+registration/login proxy endpoints, JWT access-token verification, self-service
+profiles, organization CRUD, organization-scoped ADMIN/MEMBER authorization, and
+membership management. The existing identity tables support these features, so
+no schema migration is currently required.
 
-Database integration and AI capabilities will be implemented in subsequent phases.
+Supabase Auth configuration is provided through backend environment variables.
+JWTs signed with ES256/RS256 are verified against the project's public JWKS;
+legacy HS256 tokens require `SUPABASE_JWT_SECRET`. The Supabase anon key is used
+only for Auth API requests and no service-role key is required.
+
+Document management, RAG, evaluation, and agent capabilities remain subsequent
+phases.

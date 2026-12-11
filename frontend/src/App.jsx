@@ -1,122 +1,253 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { useAuth } from './auth/AuthContext'
+import AuthPage from './auth/AuthPage'
+import { ErrorState, Spinner } from './components/ui'
+import AppLayout from './layouts/AppLayout'
+import AuthLandingPage from './pages/AuthLandingPage'
+import DashboardPage from './pages/DashboardPage'
+import InvitationPage from './pages/InvitationPage'
+import EmailVerificationPage from './pages/EmailVerificationPage'
+import NoWorkspacePage from './pages/NoWorkspacePage'
+import OrganizationRegistrationPage from './pages/OrganizationRegistrationPage'
+import OrganizationSettingsPage from './pages/OrganizationSettingsPage'
+import PlatformAdminPage from './pages/PlatformAdminPage'
+import ProfilePage from './pages/ProfilePage'
+import TeamPage from './pages/TeamPage'
+import { WorkspaceProvider } from './workspace/WorkspaceProvider'
+import { useWorkspace } from './workspace/useWorkspace'
 
-function App() {
-  const [count, setCount] = useState(0)
+function PublicOnlyRoute() {
+  const { session, loading } = useAuth()
 
+  if (loading) {
+    return <FullScreenLoading label="Checking your session…" />
+  }
+  if (session) {
+    return <Navigate to="/workspace" replace />
+  }
+  return <Outlet />
+}
+
+function PlatformLoginRoute() {
+  const { session, loading } = useAuth()
+
+  if (loading) {
+    return <FullScreenLoading label="Checking your session…" />
+  }
+  if (session) {
+    return <Navigate to="/workspace" replace />
+  }
+  return <AuthPage mode="platform-login" redirectTo="/platform" />
+}
+
+function RequireAuthentication() {
+  const { session, loading } = useAuth()
+  const location = useLocation()
+
+  if (loading) {
+    return <FullScreenLoading label="Restoring your session…" />
+  }
+  if (!session) {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+  return <Outlet />
+}
+
+function RequireVerifiedEmail() {
+  const { loading, error, verificationRequired, refreshWorkspace } =
+    useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Verifying your account…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (verificationRequired) {
+    return <Navigate to="/verify-email" replace />
+  }
+  return <Outlet />
+}
+
+function RequireNoWorkspaceAccess() {
+  const {
+    loading,
+    error,
+    capabilities,
+    organizations,
+    registrationRequests,
+    refreshWorkspace,
+  } = useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Checking your workspace access…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (window.sessionStorage.getItem('infera.invitation.token')) {
+    return <Navigate to="/accept-invitation" replace />
+  }
+  if (capabilities.is_platform_admin) {
+    return <Navigate to="/platform" replace />
+  }
+  if (organizations.length > 0) {
+    return <Navigate to="/overview" replace />
+  }
+  if (registrationRequests.length > 0) {
+    return <Navigate to="/registration-status" replace />
+  }
+  return <Outlet />
+}
+
+function RequireOrganization() {
+  const { loading, error, organizations, activeOrganization, refreshWorkspace } =
+    useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Loading your workspace…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (organizations.length === 0) {
+    return <Navigate to="/no-access" replace />
+  }
+  if (!activeOrganization) {
+    return <FullScreenLoading label="Selecting your workspace…" />
+  }
+  return <Outlet />
+}
+
+function RequirePlatformAdministrator() {
+  const { loading, error, capabilities, refreshWorkspace } = useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Checking platform access…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (!capabilities.is_platform_admin) {
+    return <Navigate to="/no-access" replace />
+  }
+  return <Outlet />
+}
+
+function WorkspaceRedirect() {
+  const {
+    loading,
+    error,
+    verificationRequired,
+    capabilities,
+    organizations,
+    registrationRequests,
+    refreshWorkspace,
+  } = useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Loading your account…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (verificationRequired) {
+    return <Navigate to="/verify-email" replace />
+  }
+  if (window.sessionStorage.getItem('infera.invitation.token')) {
+    return <Navigate to="/accept-invitation" replace />
+  }
+  if (capabilities.is_platform_admin) {
+    return <Navigate to="/platform" replace />
+  }
+  if (organizations.length > 0) {
+    return <Navigate to="/overview" replace />
+  }
+  if (registrationRequests.length > 0) {
+    return <Navigate to="/registration-status" replace />
+  }
+  return <Navigate to="/no-access" replace />
+}
+
+function FullScreenLoading({ label }) {
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <main className="full-screen-state">
+      <Spinner label={label} />
+    </main>
   )
 }
 
-export default App
+function FullScreenError({ error, onRetry }) {
+  return (
+    <main className="full-screen-state">
+      <ErrorState
+        title="We couldn’t load your account"
+        message={error.message}
+        onRetry={onRetry}
+      />
+    </main>
+  )
+}
+
+function AppRoutes() {
+  const { loading } = useAuth()
+
+  return (
+    <Routes>
+      <Route element={<PublicOnlyRoute />}>
+        <Route path="/" element={<AuthLandingPage />} />
+        <Route path="/login" element={<AuthPage mode="login" />} />
+      </Route>
+      <Route path="/platform/login" element={<PlatformLoginRoute />} />
+
+      <Route path="/register" element={<Navigate to="/register-organization" replace />} />
+      <Route path="/verify-email" element={<EmailVerificationPage />} />
+      <Route
+        path="/register-organization"
+        element={<OrganizationRegistrationPage />}
+      />
+      <Route path="/join" element={<InvitationPage />} />
+      <Route path="/accept-invitation" element={<InvitationPage />} />
+
+      <Route element={<RequireAuthentication />}>
+        <Route element={<RequireVerifiedEmail />}>
+          <Route path="/onboarding" element={<Navigate to="/workspace" replace />} />
+          <Route path="/registration-status" element={<OrganizationRegistrationPage />} />
+          <Route element={<RequireNoWorkspaceAccess />}>
+            <Route path="/no-access" element={<NoWorkspacePage />} />
+          </Route>
+          <Route path="/workspace" element={<WorkspaceRedirect />} />
+          <Route element={<RequirePlatformAdministrator />}>
+            <Route element={<AppLayout />}>
+              <Route path="/platform" element={<PlatformAdminPage />} />
+            </Route>
+          </Route>
+          <Route element={<RequireOrganization />}>
+            <Route element={<AppLayout />}>
+              <Route path="/overview" element={<DashboardPage />} />
+              <Route path="/team" element={<TeamPage />} />
+              <Route path="/organization" element={<OrganizationSettingsPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="*" element={<Navigate to="/workspace" replace />} />
+            </Route>
+          </Route>
+        </Route>
+      </Route>
+
+      <Route
+        path="*"
+        element={
+          loading ? <FullScreenLoading label="Loading Infera…" /> : <Navigate to="/" replace />
+        }
+      />
+    </Routes>
+  )
+}
+
+export default function App() {
+  return (
+    <WorkspaceProvider>
+      <AppRoutes />
+    </WorkspaceProvider>
+  )
+}
