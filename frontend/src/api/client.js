@@ -66,8 +66,14 @@ async function sendRequest(path, options, accessToken) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
-        Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        Accept: options.responseType === 'blob' ? '*/*' : 'application/json',
+        ...(
+          options.body &&
+          !(options.body instanceof FormData) &&
+          !options.headers?.['Content-Type']
+            ? { 'Content-Type': 'application/json' }
+            : {}
+        ),
         ...options.headers,
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
@@ -80,6 +86,21 @@ async function sendRequest(path, options, accessToken) {
       )
     }
     throw error
+  }
+
+  if (options.responseType === 'blob') {
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new ApiError(
+        responseMessage(body, response.status),
+        response.status,
+        body?.detail,
+      )
+    }
+    return {
+      blob: await response.blob(),
+      response,
+    }
   }
 
   const body =

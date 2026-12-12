@@ -40,6 +40,7 @@ import { useWorkspace } from '../workspace/useWorkspace'
 
 const activeNavigation = [
   { label: 'Overview', path: '/overview', icon: LayoutDashboard },
+  { label: 'Document Library', path: '/documents', icon: Files },
   { label: 'Team Members', path: '/team', icon: UsersRound },
   { label: 'Organization Settings', path: '/organization', icon: Settings },
   { label: 'My Profile', path: '/profile', icon: UserRound },
@@ -47,7 +48,6 @@ const activeNavigation = [
 
 const futureNavigation = [
   { label: 'Knowledge Assistant', icon: CircleHelp },
-  { label: 'Document Library', icon: Files },
   { label: 'Ingestion & Indexing', icon: Database },
   { label: 'Retrieval Playground', icon: Activity },
   { label: 'Evaluation Lab', icon: FlaskConical },
@@ -57,6 +57,7 @@ const futureNavigation = [
 const pageTitles = {
   '/platform': 'Platform administration',
   '/overview': 'Overview',
+  '/documents': 'Document Library',
   '/team': 'Team Members',
   '/organization': 'Organization Settings',
   '/profile': 'My Profile',

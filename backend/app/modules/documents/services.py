@@ -112,6 +112,8 @@ def document_read_from_row(row) -> DocumentRead:
             "uploaded_by": version.uploaded_by,
             "uploader_name": uploader.display_name if uploader else "Unknown",
             "created_at": version.created_at,
+            "change_notes": version.change_notes,
+            "is_current": version.id == document.current_version_id,
         }
     return DocumentRead(
         id=document.id,
@@ -281,6 +283,8 @@ async def upload_document(
                 actor_profile_id=access.profile_id,
                 action="DOCUMENT_UPLOADED",
                 details={
+                    "document_id": str(document_id),
+                    "version_id": str(version_id),
                     "version_number": 1,
                     "file_size_bytes": file_size,
                     "page_count": page_count,

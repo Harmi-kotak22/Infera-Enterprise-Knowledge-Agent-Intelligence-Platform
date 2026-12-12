@@ -3,48 +3,104 @@ import tempfile
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Query,
+    Response,
     UploadFile,
     status,
 )
 from pydantic import ValidationError
+from starlette.responses import StreamingResponse
 
 from app.core.config import Settings, get_settings
 from app.modules.documents.authorization import DocumentAccessContext
 from app.modules.documents.models import Document, DocumentVersion
+from app.modules.documents.operations import (
+    archive_document,
+    delete_archived_document,
+    get_document_activity,
+    get_document_permissions,
+    get_document_version,
+    list_document_versions,
+    list_pending_deletions,
+    restore_document,
+    update_document_metadata,
+    update_document_permissions,
+    upload_document_version,
+)
 from app.modules.documents.repositories import (
     count_document_rows,
     document_rows_statement,
     get_document_row,
+    get_version_row,
     summary_for_access,
 )
 from app.modules.documents.schemas import (
     BatchDocumentUploadResult,
+    DocumentActivityPage,
+    DocumentDeletionConfirmation,
+    DocumentDeletionPendingPage,
+    DocumentLifecycleRead,
+    DocumentMetadataUpdate,
     DocumentPage,
+    DocumentPermissionsRead,
+    DocumentPermissionUpdate,
     DocumentRead,
     DocumentSummary,
     DocumentUploadFailure,
     DocumentUploadMetadata,
     DocumentUploadSuccess,
+    DocumentVersionPage,
+    DocumentVersionRead,
 )
 from app.modules.documents.services import (
     document_read_from_row,
     sanitize_filename,
     upload_document,
 )
-from app.modules.identity.dependencies import DatabaseSession
+from app.modules.documents.storage import (
+    DocumentObjectNotFound,
+    DocumentObjectStream,
+    DocumentRangeNotSatisfiable,
+    DocumentStorageError,
+    SupabaseDocumentStorage,
+)
+from app.modules.identity.dependencies import AdminMembership, DatabaseSession
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/documents",
     tags=["Organization documents"],
 )
+
+PDF_STREAM_RESPONSES = {
+    200: {
+        "content": {
+            "application/pdf": {
+                "schema": {"type": "string", "format": "binary"}
+            }
+        }
+    },
+    206: {
+        "description": "Partial PDF content returned for a byte-range request",
+        "content": {
+            "application/pdf": {
+                "schema": {"type": "string", "format": "binary"}
+            }
+        },
+    },
+    404: {"description": "Document version or stored file not found"},
+    416: {"description": "Requested byte range is not satisfiable"},
+    502: {"description": "Private document storage failed"},
+    503: {"description": "Private document storage is not configured"},
+}
 
 
 def _metadata_list(raw_metadata: str, file_count: int) -> list[object]:
@@ -263,12 +319,406 @@ async def upload_document_batch(
         await _close_uploads(files)
 
 
+async def _stream_body(stream: DocumentObjectStream):
+    try:
+        async for chunk in stream.response.aiter_raw():
+            yield chunk
+    finally:
+        await stream.close()
+
+
+def _content_disposition(disposition: str, filename: str) -> str:
+    fallback = "".join(
+        character if 32 <= ord(character) < 127 else "_"
+        for character in filename
+    ).replace('"', "'").replace("\\", "_")
+    fallback = fallback.strip() or "document.pdf"
+    encoded = quote(filename, safe="")
+    return (
+        f'{disposition}; filename="{fallback}"; '
+        f"filename*=UTF-8''{encoded}"
+    )
+
+
+async def _document_pdf_response(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Settings,
+    *,
+    version_id: uuid.UUID | None,
+    range_header: str | None,
+    disposition: str,
+) -> StreamingResponse:
+    row = get_version_row(db, access, document_id, version_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document version not found",
+        )
+    _, version, _ = row
+    try:
+        storage = SupabaseDocumentStorage(settings)
+    except DocumentStorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Private document storage is not configured",
+        ) from exc
+    try:
+        stream = await storage.open_download(version.storage_path, range_header)
+    except DocumentObjectNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored document file was not found",
+        ) from exc
+    except DocumentRangeNotSatisfiable as exc:
+        headers = {}
+        if exc.content_range:
+            headers["Content-Range"] = exc.content_range
+        raise HTTPException(
+            status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
+            detail="The requested byte range is not satisfiable",
+            headers=headers,
+        ) from exc
+    except DocumentStorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Private document storage is unavailable",
+        ) from exc
+
+    headers = {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": _content_disposition(
+            disposition, sanitize_filename(version.original_filename)
+        ),
+        "Cache-Control": "private, no-store, max-age=0",
+        "Pragma": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "bytes",
+    }
+    for header_name in ("Content-Length", "Content-Range"):
+        value = stream.response.headers.get(header_name)
+        if value:
+            headers[header_name] = value
+    return StreamingResponse(
+        _stream_body(stream),
+        status_code=stream.response.status_code,
+        headers=headers,
+        media_type="application/pdf",
+    )
+
 @router.get("/summary", response_model=DocumentSummary)
 def document_summary(
     access: DocumentAccessContext,
     db: DatabaseSession,
 ) -> DocumentSummary:
     return DocumentSummary(**summary_for_access(db, access))
+
+
+@router.patch("/{document_id}", response_model=DocumentRead)
+def edit_document_metadata(
+    document_id: uuid.UUID,
+    request: DocumentMetadataUpdate,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+) -> DocumentRead:
+    return update_document_metadata(db, access, document_id, request)
+
+
+@router.get(
+    "/{document_id}/versions",
+    response_model=DocumentVersionPage,
+)
+def document_versions(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> DocumentVersionPage:
+    return list_document_versions(
+        db, access, document_id, page=page, page_size=page_size
+    )
+
+
+@router.get(
+    "/{document_id}/versions/{version_id}",
+    response_model=DocumentVersionRead,
+)
+def document_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+) -> DocumentVersionRead:
+    return get_document_version(db, access, document_id, version_id)
+
+
+@router.post(
+    "/{document_id}/versions",
+    response_model=DocumentVersionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def replace_document_version(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    _: AdminMembership,
+    file: Annotated[UploadFile, File()],
+    change_notes: Annotated[str | None, Form(max_length=2000)] = None,
+) -> DocumentVersionRead:
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="infera-document-version-"
+        ) as directory:
+            staged = await _stage_files([file], Path(directory), settings)
+            return await upload_document_version(
+                db,
+                settings,
+                access,
+                document_id,
+                staged[0][0],
+                file.filename,
+                file.content_type,
+                change_notes,
+            )
+    finally:
+        await file.close()
+
+
+@router.get(
+    "/{document_id}/preview",
+    response_class=StreamingResponse,
+    responses=PDF_STREAM_RESPONSES,
+)
+async def preview_current_document(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> StreamingResponse:
+    return await _document_pdf_response(
+        document_id,
+        access,
+        db,
+        settings,
+        version_id=None,
+        range_header=range_header,
+        disposition="inline",
+    )
+
+
+@router.get(
+    "/{document_id}/versions/{version_id}/preview",
+    response_class=StreamingResponse,
+    responses=PDF_STREAM_RESPONSES,
+)
+async def preview_document_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> StreamingResponse:
+    return await _document_pdf_response(
+        document_id,
+        access,
+        db,
+        settings,
+        version_id=version_id,
+        range_header=range_header,
+        disposition="inline",
+    )
+
+
+@router.get(
+    "/{document_id}/download",
+    response_class=StreamingResponse,
+    responses=PDF_STREAM_RESPONSES,
+)
+async def download_current_document(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> StreamingResponse:
+    return await _document_pdf_response(
+        document_id,
+        access,
+        db,
+        settings,
+        version_id=None,
+        range_header=range_header,
+        disposition="attachment",
+    )
+
+
+@router.get(
+    "/{document_id}/versions/{version_id}/download",
+    response_class=StreamingResponse,
+    responses=PDF_STREAM_RESPONSES,
+)
+async def download_document_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> StreamingResponse:
+    return await _document_pdf_response(
+        document_id,
+        access,
+        db,
+        settings,
+        version_id=version_id,
+        range_header=range_header,
+        disposition="attachment",
+    )
+
+
+@router.get(
+    "/{document_id}/permissions",
+    response_model=DocumentPermissionsRead,
+)
+def document_permissions(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+) -> DocumentPermissionsRead:
+    return get_document_permissions(db, access, document_id)
+
+
+@router.patch(
+    "/{document_id}/permissions",
+    response_model=DocumentPermissionsRead,
+)
+def edit_document_permissions(
+    document_id: uuid.UUID,
+    request: DocumentPermissionUpdate,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+) -> DocumentPermissionsRead:
+    return update_document_permissions(db, access, document_id, request)
+
+
+@router.post(
+    "/{document_id}/archive",
+    response_model=DocumentLifecycleRead,
+)
+def archive(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+) -> DocumentLifecycleRead:
+    return archive_document(db, access, document_id)
+
+
+@router.post(
+    "/{document_id}/restore",
+    response_model=DocumentLifecycleRead,
+)
+def restore(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+) -> DocumentLifecycleRead:
+    return restore_document(db, access, document_id)
+
+
+@router.delete(
+    "/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def permanently_delete_document(
+    document_id: uuid.UUID,
+    request: DocumentDeletionConfirmation,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    _: AdminMembership,
+) -> Response:
+    await delete_archived_document(
+        db,
+        settings,
+        access,
+        document_id,
+        confirmation=request.confirmation,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{document_id}/retry-deletion",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def retry_document_deletion(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    _: AdminMembership,
+) -> Response:
+    await delete_archived_document(
+        db,
+        settings,
+        access,
+        document_id,
+        confirmation=None,
+        retry=True,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/deletion-pending",
+    response_model=DocumentDeletionPendingPage,
+)
+def pending_document_deletions(
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> DocumentDeletionPendingPage:
+    items, total = list_pending_deletions(
+        db, access, page=page, page_size=page_size
+    )
+    return DocumentDeletionPendingPage(
+        items=items,
+        page=page,
+        page_size=page_size,
+        total=total,
+        pages=(total + page_size - 1) // page_size,
+    )
+
+
+@router.get(
+    "/{document_id}/activities",
+    response_model=DocumentActivityPage,
+)
+def document_activities(
+    document_id: uuid.UUID,
+    access: DocumentAccessContext,
+    db: DatabaseSession,
+    _: AdminMembership,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> DocumentActivityPage:
+    return get_document_activity(
+        db, access, document_id, page=page, page_size=page_size
+    )
 
 
 @router.get("", response_model=DocumentPage)
