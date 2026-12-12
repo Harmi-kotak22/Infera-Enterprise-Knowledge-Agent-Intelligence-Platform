@@ -5,6 +5,8 @@ import { ErrorState, Spinner } from './components/ui'
 import AppLayout from './layouts/AppLayout'
 import AuthLandingPage from './pages/AuthLandingPage'
 import DashboardPage from './pages/DashboardPage'
+import DocumentDetailsPage from './pages/DocumentDetailsPage'
+import DocumentLibraryPage from './pages/DocumentLibraryPage'
 import InvitationPage from './pages/InvitationPage'
 import EmailVerificationPage from './pages/EmailVerificationPage'
 import NoWorkspacePage from './pages/NoWorkspacePage'
@@ -225,6 +227,8 @@ function AppRoutes() {
           <Route element={<RequireOrganization />}>
             <Route element={<AppLayout />}>
               <Route path="/overview" element={<DashboardPage />} />
+              <Route path="/documents" element={<DocumentLibraryPage />} />
+              <Route path="/documents/:documentId" element={<DocumentDetailsPage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/organization" element={<OrganizationSettingsPage />} />
               <Route path="/profile" element={<ProfilePage />} />

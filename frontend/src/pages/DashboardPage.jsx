@@ -1,9 +1,12 @@
+/* eslint-disable react-hooks/set-state-in-effect, react-hooks/preserve-manual-memoization */
 import {
   ArrowUpRight,
   Building2,
   CircleCheck,
   Copy,
+  FileText,
   ShieldCheck,
+  Upload,
   UsersRound,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -19,6 +22,8 @@ import {
 import { useToast } from '../components/useToast'
 import { useAuth } from '../auth/AuthContext'
 import { useWorkspace } from '../workspace/useWorkspace'
+import { useCallback, useEffect, useState } from 'react'
+import { getDocumentSummary, listDocuments } from '../api/documents'
 
 function StatCard({ icon: Icon, label, value, note, variant = 'default' }) {
   return (
@@ -49,6 +54,39 @@ export default function DashboardPage() {
   const notify = useToast()
   const displayName = profile?.display_name || user?.email?.split('@')[0] || 'there'
   const email = session?.user?.email || user?.email || '—'
+  const [documentSummary, setDocumentSummary] = useState(null)
+  const [recentDocuments, setRecentDocuments] = useState([])
+  const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [documentsError, setDocumentsError] = useState(null)
+
+  const loadDocuments = useCallback(async () => {
+    if (!activeOrganization?.id) return
+    setDocumentsLoading(true)
+    setDocumentsError(null)
+    try {
+      const [summary, page] = await Promise.all([
+        getDocumentSummary(activeOrganization.id),
+        listDocuments(activeOrganization.id, {
+          page: 1,
+          page_size: 4,
+          sort_by: 'updated_at',
+          sort_order: 'desc',
+        }),
+      ])
+      setDocumentSummary(summary)
+      setRecentDocuments(page.items)
+    } catch (loadError) {
+      setDocumentsError(loadError)
+    } finally {
+      setDocumentsLoading(false)
+    }
+  }, [activeOrganization?.id])
+
+  useEffect(() => {
+    setDocumentSummary(null)
+    setRecentDocuments([])
+    void loadDocuments()
+  }, [loadDocuments])
   async function copyOrganizationId() {
     try {
       await navigator.clipboard.writeText(activeOrganization.id)
@@ -109,6 +147,31 @@ export default function DashboardPage() {
               teamMembers.length
             ) : (
               '—'
+            )
+          }
+        />
+        <StatCard
+          icon={FileText}
+          label="Authorized documents"
+          note="Active documents in this workspace"
+          value={
+            documentsLoading && !documentSummary ? (
+              <Skeleton height="26px" width="48px" />
+            ) : (
+              documentSummary?.active_document_count ?? '—'
+            )
+          }
+          variant="purple"
+        />
+        <StatCard
+          icon={CircleCheck}
+          label="Awaiting indexing"
+          note="PENDING document versions"
+          value={
+            documentsLoading && !documentSummary ? (
+              <Skeleton height="26px" width="48px" />
+            ) : (
+              documentSummary?.processing_status_counts?.PENDING ?? '—'
             )
           }
         />
@@ -235,6 +298,79 @@ export default function DashboardPage() {
           ) : null}
         </Card>
       </div>
+
+      <Card className="overview-card recent-documents-card">
+        <div className="card-heading">
+          <div>
+            <h3>Recent documents</h3>
+            <p>Recently updated PDFs you are authorized to view.</p>
+          </div>
+          <Link aria-label="Open document library" className="icon-button" to="/documents">
+            <ArrowUpRight aria-hidden="true" size={17} />
+          </Link>
+        </div>
+        {documentsLoading ? (
+          <div className="team-preview-skeleton">
+            <Skeleton height="42px" />
+            <Skeleton height="42px" />
+          </div>
+        ) : documentsError ? (
+          <ErrorState
+            title="Document information unavailable"
+            message={documentsError.message}
+            onRetry={loadDocuments}
+          />
+        ) : recentDocuments.length ? (
+          <Table className="team-preview-table">
+            <thead>
+              <tr>
+                <th scope="col">Document</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recentDocuments.map((document) => (
+                <tr key={document.id}>
+                  <td>
+                    <Link className="text-link" to={`/documents/${document.id}`}>
+                      {document.title}
+                    </Link>
+                  </td>
+                  <td>
+                    <Badge
+                      variant={
+                        document.current_version?.processing_status === 'FAILED'
+                          ? 'danger'
+                          : document.current_version?.processing_status === 'READY'
+                            ? 'success'
+                            : 'warning'
+                      }
+                    >
+                      {document.current_version?.processing_status === 'PENDING'
+                        ? 'Awaiting indexing'
+                        : document.current_version?.processing_status || 'Unknown'}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        ) : (
+          <EmptyState
+            icon={FileText}
+            title="No documents"
+            message="No authorized documents are available in this workspace."
+          />
+        )}
+        <Link className="text-link inline-link" to="/documents">
+          Open Document Library <ArrowUpRight aria-hidden="true" size={15} />
+        </Link>
+        {role === 'ADMIN' ? (
+          <Link className="text-link inline-link" to="/documents">
+            Upload documents <Upload aria-hidden="true" size={15} />
+          </Link>
+        ) : null}
+      </Card>
 
       <Card className="account-strip">
         <div className="account-strip-main">

@@ -207,6 +207,7 @@ class Membership(Base):
             "profile_id",
             name="uq_membership_org_profile",
         ),
+        UniqueConstraint("id", "organization_id", name="uq_memberships_id_org"),
         CheckConstraint(
             "role IN ('ADMIN', 'MEMBER')",
             name="valid_role",
