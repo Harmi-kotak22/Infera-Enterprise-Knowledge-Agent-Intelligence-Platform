@@ -630,9 +630,10 @@ def restore(
     document_id: uuid.UUID,
     access: DocumentAccessContext,
     db: DatabaseSession,
+    settings: Annotated[Settings, Depends(get_settings)],
     _: AdminMembership,
 ) -> DocumentLifecycleRead:
-    return restore_document(db, access, document_id)
+    return restore_document(db, access, document_id, settings)
 
 
 @router.delete(

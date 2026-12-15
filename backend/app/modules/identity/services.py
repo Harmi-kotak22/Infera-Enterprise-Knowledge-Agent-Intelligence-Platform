@@ -17,6 +17,14 @@ from app.modules.identity.schemas import (
     OrganizationUpdate,
     RegisterRequest,
 )
+from app.modules.rag.models import (
+    DEFAULT_CHUNK_OVERLAP,
+    DEFAULT_CHUNK_SIZE,
+    PREPROCESSING_VERSION,
+    SUPPORTED_EMBEDDING_DIMENSIONS,
+    SUPPORTED_EMBEDDING_MODEL,
+    IndexingConfiguration,
+)
 
 
 def _supabase_auth_url(settings: Settings, endpoint: str) -> str:
@@ -244,6 +252,20 @@ def create_organization_in_transaction(
             profile_id=profile_id,
             role="ADMIN",
             is_active=True,
+        )
+    )
+    db.add(
+        IndexingConfiguration(
+            organization_id=organization.id,
+            name="Default",
+            chunking_strategy="FIXED_SIZE",
+            chunk_size=DEFAULT_CHUNK_SIZE,
+            chunk_overlap=DEFAULT_CHUNK_OVERLAP,
+            embedding_model=SUPPORTED_EMBEDDING_MODEL,
+            embedding_dimensions=SUPPORTED_EMBEDDING_DIMENSIONS,
+            preprocessing_version=PREPROCESSING_VERSION,
+            is_default=True,
+            created_by=profile_id,
         )
     )
     db.flush()

@@ -62,7 +62,9 @@ class SupabaseDocumentStorage:
         return f"{self._base_url}/storage/v1/object/{bucket}/{path}"
 
     async def ensure_bucket(self) -> None:
-        bucket_url = f"{self._base_url}/storage/v1/bucket/{quote(self._bucket, safe='')}"
+        bucket_url = (
+            f"{self._base_url}/storage/v1/bucket/{quote(self._bucket, safe='')}"
+        )
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.get(
@@ -89,9 +91,7 @@ class SupabaseDocumentStorage:
                 "Private document bucket check rejected with status %s",
                 response.status_code,
             )
-            raise DocumentStorageError(
-                "Could not verify private document storage"
-            )
+            raise DocumentStorageError("Could not verify private document storage")
 
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -113,9 +113,7 @@ class SupabaseDocumentStorage:
                 "Private document bucket creation rejected with status %s",
                 response.status_code,
             )
-            raise DocumentStorageError(
-                "Could not create the private document bucket"
-            )
+            raise DocumentStorageError("Could not create the private document bucket")
 
     async def upload(self, storage_path: str, file_path: Path) -> None:
         async def chunks() -> AsyncIterator[bytes]:
@@ -143,9 +141,7 @@ class SupabaseDocumentStorage:
                 "Private document upload rejected with status %s",
                 response.status_code,
             )
-            raise DocumentStorageError(
-                "Private document storage rejected the upload"
-            )
+            raise DocumentStorageError("Private document storage rejected the upload")
 
     async def retrieve(self, storage_path: str) -> bytes:
         try:
@@ -162,6 +158,22 @@ class SupabaseDocumentStorage:
                 "Private document storage could not retrieve the object"
             )
         return response.content
+
+    async def download_to_file(self, storage_path: str, file_path: Path) -> int:
+        stream = await self.open_download(storage_path)
+        total_bytes = 0
+        try:
+            with file_path.open("wb") as target:
+                async for chunk in stream.response.aiter_raw():
+                    target.write(chunk)
+                    total_bytes += len(chunk)
+        except (OSError, httpx.HTTPError) as exc:
+            raise DocumentStorageError(
+                "Could not stage the private document for processing"
+            ) from exc
+        finally:
+            await stream.close()
+        return total_bytes
 
     async def open_download(
         self,
@@ -238,4 +250,3 @@ class SupabaseDocumentStorage:
                 response.status_code,
             )
             raise DocumentStorageError("Private storage cleanup failed")
-

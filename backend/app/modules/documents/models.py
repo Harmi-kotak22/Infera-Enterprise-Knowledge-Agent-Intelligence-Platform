@@ -110,6 +110,9 @@ class DocumentVersion(Base):
         UniqueConstraint("document_id", "version_number", name="uq_doc_version_number"),
         UniqueConstraint("document_id", "id", name="uq_doc_version_document_id"),
         UniqueConstraint(
+            "id", "organization_id", name="uq_doc_version_id_org"
+        ),
+        UniqueConstraint(
             "organization_id", "content_hash", name="uq_doc_version_org_hash"
         ),
         UniqueConstraint("storage_path", name="uq_doc_version_storage_path"),

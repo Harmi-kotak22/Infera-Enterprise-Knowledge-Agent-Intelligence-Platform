@@ -6,6 +6,7 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  Layers3,
   RefreshCw,
   Search,
   Trash2,
@@ -24,6 +25,8 @@ import {
   uploadBatchDocuments,
   uploadSingleDocument,
 } from '../api/documents'
+import { retryCompatibleFailedIndexing } from '../api/indexing'
+import IndexingRequestDialog from '../components/IndexingRequestDialog'
 import {
   Badge,
   Button,
@@ -67,9 +70,9 @@ function titleFromFilename(filename) {
 
 function processingBadge(status) {
   if (status === 'PENDING') return <Badge variant="warning">Awaiting indexing</Badge>
-  if (status === 'PROCESSING') return <Badge variant="warning">Processing</Badge>
+  if (status === 'PROCESSING') return <Badge variant="warning">Indexing</Badge>
   if (status === 'READY') return <Badge variant="success">Indexed</Badge>
-  if (status === 'FAILED') return <Badge variant="danger">Processing failed</Badge>
+  if (status === 'FAILED') return <Badge variant="danger">Indexing failed</Badge>
   return <Badge>{status || 'Unknown'}</Badge>
 }
 
@@ -455,6 +458,8 @@ export default function DocumentLibraryPage() {
   const [confirmation, setConfirmation] = useState('')
   const [actionError, setActionError] = useState('')
   const [acting, setActing] = useState(false)
+  const [indexingVersion, setIndexingVersion] = useState(null)
+  const [retryingVersionId, setRetryingVersionId] = useState('')
   const requestVersion = useRef(0)
 
   useEffect(() => {
@@ -522,6 +527,17 @@ export default function DocumentLibraryPage() {
     }
   }, [load])
 
+  useEffect(() => {
+    if (!organizationId || role !== 'ADMIN') return undefined
+    const hasPending = documents.some((document) =>
+      document.lifecycle_status === 'ACTIVE' &&
+      ['PENDING', 'PROCESSING'].includes(document.current_version?.processing_status),
+    )
+    if (!hasPending) return undefined
+    const timer = window.setInterval(() => void load(), 5000)
+    return () => window.clearInterval(timer)
+  }, [documents, load, organizationId, role])
+
   function clearFilters() {
     setSearchInput('')
     setSearch('')
@@ -531,6 +547,19 @@ export default function DocumentLibraryPage() {
     setLifecycleStatus('')
     setSortBy('updated_at')
     setSortOrder('desc')
+  }
+
+  async function retryFailedIndex(version) {
+    setRetryingVersionId(version.id)
+    try {
+      await retryCompatibleFailedIndexing(organizationId, version.id)
+      notify('Compatible failed run retry accepted and queued.')
+      await load()
+    } catch (retryError) {
+      notify(retryError.message, 'error')
+    } finally {
+      setRetryingVersionId('')
+    }
   }
 
   function askLifecycleAction(document, action) {
@@ -770,6 +799,26 @@ export default function DocumentLibraryPage() {
                         <Eye aria-hidden="true" size={16} />
                       </Link>
                       {role === 'ADMIN' && document.lifecycle_status === 'ACTIVE' ? (
+                        document.current_version ? (
+                          <button
+                            aria-label={`${document.current_version.processing_status === 'FAILED' ? 'Retry indexing' : 'Index'} current version of ${document.title}`}
+                            className="icon-button"
+                            disabled={retryingVersionId === document.current_version.id}
+                            onClick={() => document.current_version.processing_status === 'FAILED'
+                              ? void retryFailedIndex(document.current_version)
+                              : setIndexingVersion({
+                                  ...document.current_version,
+                                  document_id: document.id,
+                                  title: document.title,
+                                })}
+                            title={document.current_version.processing_status === 'FAILED' ? 'Retry failed run using the current default configuration' : 'Index current version or choose a configuration'}
+                            type="button"
+                          >
+                            <Layers3 aria-hidden="true" size={16} />
+                          </button>
+                        ) : null
+                      ) : null}
+                      {role === 'ADMIN' && document.lifecycle_status === 'ACTIVE' ? (
                         <button
                           aria-label={`Archive ${document.title}`}
                           className="icon-button"
@@ -853,6 +902,22 @@ export default function DocumentLibraryPage() {
           teamMembers={teamMembers}
           role={role}
           onSuccess={load}
+        />
+      ) : null}
+
+      {role === 'ADMIN' ? (
+        <IndexingRequestDialog
+          initialVersionIds={indexingVersion ? [indexingVersion.id] : []}
+          onAccepted={(result) => {
+            notify(result.reused?.length ? 'Matching indexing run reused.' : 'Indexing accepted and queued.')
+            setIndexingVersion(null)
+            void load()
+          }}
+          onClose={() => setIndexingVersion(null)}
+          open={Boolean(indexingVersion)}
+          organizationId={organizationId}
+          title="Index document version"
+          versionOptions={indexingVersion ? [indexingVersion] : []}
         />
       ) : null}
 

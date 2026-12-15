@@ -8,6 +8,10 @@ import DashboardPage from './pages/DashboardPage'
 import DocumentDetailsPage from './pages/DocumentDetailsPage'
 import DocumentLibraryPage from './pages/DocumentLibraryPage'
 import InvitationPage from './pages/InvitationPage'
+import IndexingConfigurationsPage from './pages/IndexingConfigurationsPage'
+import IndexingOverviewPage from './pages/IndexingOverviewPage'
+import IndexingRunDetailsPage from './pages/IndexingRunDetailsPage'
+import IndexingRunsPage from './pages/IndexingRunsPage'
 import EmailVerificationPage from './pages/EmailVerificationPage'
 import NoWorkspacePage from './pages/NoWorkspacePage'
 import OrganizationRegistrationPage from './pages/OrganizationRegistrationPage'
@@ -136,6 +140,21 @@ function RequirePlatformAdministrator() {
   return <Outlet />
 }
 
+function RequireIndexingAdministrator() {
+  const { loading, error, role, refreshWorkspace } = useWorkspace()
+
+  if (loading) {
+    return <FullScreenLoading label="Checking organization permissions…" />
+  }
+  if (error) {
+    return <FullScreenError error={error} onRetry={refreshWorkspace} />
+  }
+  if (role !== 'ADMIN') {
+    return <Navigate to="/documents" replace />
+  }
+  return <Outlet />
+}
+
 function WorkspaceRedirect() {
   const {
     loading,
@@ -229,6 +248,12 @@ function AppRoutes() {
               <Route path="/overview" element={<DashboardPage />} />
               <Route path="/documents" element={<DocumentLibraryPage />} />
               <Route path="/documents/:documentId" element={<DocumentDetailsPage />} />
+              <Route element={<RequireIndexingAdministrator />}>
+                <Route path="/indexing" element={<IndexingOverviewPage />} />
+                <Route path="/indexing/configurations" element={<IndexingConfigurationsPage />} />
+                <Route path="/indexing/runs" element={<IndexingRunsPage />} />
+                <Route path="/indexing/runs/:runId" element={<IndexingRunDetailsPage />} />
+              </Route>
               <Route path="/team" element={<TeamPage />} />
               <Route path="/organization" element={<OrganizationSettingsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
