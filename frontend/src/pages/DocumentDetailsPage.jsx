@@ -4,13 +4,14 @@ import {
   Download,
   Eye,
   FileText,
+  Layers3,
   RefreshCw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   archiveDocument,
   deleteDocument,
@@ -25,6 +26,8 @@ import {
   updateDocumentPermissions,
   uploadNewVersion,
 } from '../api/documents'
+import { retryCompatibleFailedIndexing } from '../api/indexing'
+import IndexingRequestDialog from '../components/IndexingRequestDialog'
 import {
   Badge,
   Button,
@@ -62,9 +65,9 @@ function formatDate(value) {
 
 function processingBadge(status) {
   if (status === 'PENDING') return <Badge variant="warning">Awaiting indexing</Badge>
-  if (status === 'PROCESSING') return <Badge variant="warning">Processing</Badge>
+  if (status === 'PROCESSING') return <Badge variant="warning">Indexing</Badge>
   if (status === 'READY') return <Badge variant="success">Indexed</Badge>
-  if (status === 'FAILED') return <Badge variant="danger">Processing failed</Badge>
+  if (status === 'FAILED') return <Badge variant="danger">Indexing failed</Badge>
   return <Badge>{status || 'Unknown'}</Badge>
 }
 
@@ -173,6 +176,9 @@ export default function DocumentDetailsPage() {
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [lifecycleError, setLifecycleError] = useState('')
   const [actingLifecycle, setActingLifecycle] = useState(false)
+  const [indexingVersion, setIndexingVersion] = useState(null)
+  const [indexingRequestOpen, setIndexingRequestOpen] = useState(false)
+  const [retryingVersionId, setRetryingVersionId] = useState('')
   const requestVersion = useRef(0)
 
   const loadDetails = useCallback(async () => {
@@ -226,6 +232,22 @@ export default function DocumentDetailsPage() {
       requestVersion.current += 1
     }
   }, [loadDetails])
+
+  useEffect(() => {
+    const hasPendingVersion = versions.some((version) =>
+      ['PENDING', 'PROCESSING'].includes(version.processing_status),
+    )
+    if (
+      !organizationId ||
+      !documentId ||
+      document?.lifecycle_status !== 'ACTIVE' ||
+      !hasPendingVersion
+    ) {
+      return undefined
+    }
+    const timer = window.setInterval(() => void loadDetails(), 5000)
+    return () => window.clearInterval(timer)
+  }, [document?.lifecycle_status, documentId, loadDetails, organizationId, versions])
 
   async function saveMetadata(event) {
     event.preventDefault()
@@ -341,6 +363,19 @@ export default function DocumentDetailsPage() {
     }
   }
 
+  async function retryFailedVersion(version) {
+    setRetryingVersionId(version.id)
+    try {
+      await retryCompatibleFailedIndexing(organizationId, version.id)
+      notify('Compatible failed run retry accepted and queued.')
+      await loadDetails()
+    } catch (retryError) {
+      notify(retryError.message, 'error')
+    } finally {
+      setRetryingVersionId('')
+    }
+  }
+
   async function confirmLifecycleAction() {
     if (actingLifecycle) return
     if (
@@ -397,6 +432,10 @@ export default function DocumentDetailsPage() {
 
   if (!document) return null
   const currentVersion = document.current_version
+  const canIndex = role === 'ADMIN' && document.lifecycle_status === 'ACTIVE'
+  const indexingVersionOption = indexingVersion
+    ? { ...indexingVersion, document_id: document.id, title: document.title }
+    : null
   const memberOptions = (teamMembers || []).filter(
     (member) =>
       member.is_active &&
@@ -460,6 +499,29 @@ export default function DocumentDetailsPage() {
               </Button>
             </>
           ) : null}
+          {canIndex && currentVersion ? (
+            <Button
+              disabled={retryingVersionId === currentVersion.id}
+              onClick={() => currentVersion.processing_status === 'FAILED'
+                ? void retryFailedVersion(currentVersion)
+                : (() => {
+                    setIndexingVersion(currentVersion)
+                    setIndexingRequestOpen(true)
+                  })()}
+              variant="secondary"
+            >
+              <Layers3 aria-hidden="true" size={15} />
+              {currentVersion.processing_status === 'FAILED' ? 'Retry failed indexing' : 'Index current version'}
+            </Button>
+          ) : null}
+          {role === 'ADMIN' ? (
+            <Link
+              className="button button-secondary"
+              to={`/indexing/runs?document_version_id=${currentVersion?.id || ''}`}
+            >
+              Indexing history
+            </Link>
+          ) : null}
         </div>
       </section>
 
@@ -519,15 +581,40 @@ export default function DocumentDetailsPage() {
             <div>
               <h3>Current version</h3>
               {currentVersion ? (
-                <dl className="detail-list">
-                  <div><dt>Filename</dt><dd>{currentVersion.original_filename}</dd></div>
-                  <div><dt>Version</dt><dd>v{currentVersion.version_number}</dd></div>
-                  <div><dt>File size</dt><dd>{formatBytes(currentVersion.file_size_bytes)}</dd></div>
-                  <div><dt>Pages</dt><dd>{currentVersion.page_count}</dd></div>
-                  <div><dt>Uploader</dt><dd>{currentVersion.uploader_name}</dd></div>
-                  <div><dt>Uploaded</dt><dd>{formatDate(currentVersion.created_at)}</dd></div>
-                  <div><dt>Change notes</dt><dd>{currentVersion.change_notes || '—'}</dd></div>
-                </dl>
+                <>
+                  <dl className="detail-list">
+                    <div><dt>Filename</dt><dd>{currentVersion.original_filename}</dd></div>
+                    <div><dt>Version</dt><dd>v{currentVersion.version_number}</dd></div>
+                    <div><dt>File size</dt><dd>{formatBytes(currentVersion.file_size_bytes)}</dd></div>
+                    <div><dt>Pages</dt><dd>{currentVersion.page_count}</dd></div>
+                    <div><dt>Uploader</dt><dd>{currentVersion.uploader_name}</dd></div>
+                    <div><dt>Uploaded</dt><dd>{formatDate(currentVersion.created_at)}</dd></div>
+                    <div><dt>Change notes</dt><dd>{currentVersion.change_notes || '—'}</dd></div>
+                  </dl>
+                  <div className="document-indexing-actions">
+                    {canIndex ? (
+                      <Button
+                        disabled={retryingVersionId === currentVersion.id}
+                        onClick={() => currentVersion.processing_status === 'FAILED'
+                          ? void retryFailedVersion(currentVersion)
+                          : (() => {
+                              setIndexingVersion(currentVersion)
+                              setIndexingRequestOpen(true)
+                            })()}
+                        size="small"
+                        variant="secondary"
+                      >
+                        <Layers3 aria-hidden="true" size={14} />
+                        {currentVersion.processing_status === 'FAILED' ? 'Retry failed indexing' : 'Index or reindex this version'}
+                      </Button>
+                    ) : null}
+                    {role === 'ADMIN' ? (
+                      <Link className="button button-small button-ghost" to={`/indexing/runs?document_version_id=${currentVersion.id}`}>
+                        View indexing history
+                      </Link>
+                    ) : null}
+                  </div>
+                </>
               ) : (
                 <EmptyState icon={FileText} title="No current version" message="This document has no PDF version." />
               )}
@@ -588,6 +675,42 @@ export default function DocumentDetailsPage() {
                           >
                             <Eye aria-hidden="true" size={16} />
                           </button>
+                          {role === 'ADMIN' && document.lifecycle_status === 'ACTIVE' ? (
+                            <>
+                              <button
+                                aria-label={`Index or reindex version ${version.version_number}`}
+                                className="icon-button"
+                                onClick={() => {
+                                  setIndexingVersion(version)
+                                  setIndexingRequestOpen(true)
+                                }}
+                                title="Create a new run with a selected configuration"
+                                type="button"
+                              >
+                                <Layers3 aria-hidden="true" size={16} />
+                              </button>
+                              {version.processing_status === 'FAILED' ? (
+                                <button
+                                  aria-label={`Retry failed indexing for version ${version.version_number}`}
+                                  className="icon-button"
+                                  disabled={retryingVersionId === version.id}
+                                  onClick={() => void retryFailedVersion(version)}
+                                  title="Retry a failed run compatible with the current default configuration"
+                                  type="button"
+                                >
+                                  <RefreshCw aria-hidden="true" size={16} />
+                                </button>
+                              ) : null}
+                              <Link
+                                aria-label={`View indexing runs for version ${version.version_number}`}
+                                className="icon-button"
+                                title="View indexing history"
+                                to={`/indexing/runs?document_version_id=${version.id}`}
+                              >
+                                <RefreshCw aria-hidden="true" size={16} />
+                              </Link>
+                            </>
+                          ) : null}
                           <button
                             aria-label={`Download version ${version.version_number}`}
                             className="icon-button"
@@ -752,6 +875,26 @@ export default function DocumentDetailsPage() {
         versionId={preview?.versionId || null}
         filename={preview?.filename}
       />
+
+      {role === 'ADMIN' ? (
+        <IndexingRequestDialog
+          initialVersionIds={indexingVersion ? [indexingVersion.id] : []}
+          onAccepted={(result) => {
+            notify(result.reused?.length ? 'Matching indexing run reused.' : 'Indexing accepted and queued.')
+            setIndexingRequestOpen(false)
+            setIndexingVersion(null)
+            void loadDetails()
+          }}
+          onClose={() => {
+            setIndexingRequestOpen(false)
+            setIndexingVersion(null)
+          }}
+          open={indexingRequestOpen}
+          organizationId={organizationId}
+          title="Index exact document version"
+          versionOptions={indexingVersionOption ? [indexingVersionOption] : []}
+        />
+      ) : null}
 
       <Modal
         open={metadataOpen}

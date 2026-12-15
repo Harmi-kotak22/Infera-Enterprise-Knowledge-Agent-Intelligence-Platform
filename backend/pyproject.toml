@@ -20,7 +20,11 @@ dependencies = [
     "PyJWT[crypto]>=2.9,<3.0",
     "email-validator>=2.0,<3.0",
     "pypdf>=5.0,<7.0",
-    "python-multipart>=0.0.9,<1.0"
+    "python-multipart>=0.0.9,<1.0",
+    "PyMuPDF>=1.26.7,<2.0",
+    "transformers>=4.45,<5.0",
+    "sentence-transformers>=5.0,<6.0",
+    "torch>=2.2,<3.0"
 ]
 
 [project.optional-dependencies]

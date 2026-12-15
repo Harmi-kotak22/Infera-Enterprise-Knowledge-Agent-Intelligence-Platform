@@ -291,6 +291,17 @@ async def upload_document(
                 },
             )
         )
+        if settings.INDEXING_AUTO_ENABLED:
+            from app.modules.rag.indexing.jobs import enqueue_version
+
+            enqueue_version(
+                db,
+                settings,
+                access.organization_id,
+                version_id,
+                access.profile_id,
+                commit=False,
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()

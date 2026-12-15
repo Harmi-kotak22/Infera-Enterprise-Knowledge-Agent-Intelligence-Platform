@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, SecretStr
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -32,6 +32,19 @@ class Settings(BaseSettings):
     FRONTEND_BASE_URL: AnyHttpUrl = "http://localhost:5173"
     ORGANIZATION_INVITATION_EXPIRATION_HOURS: int = Field(default=72, ge=1, le=720)
 
+    INDEXING_MODEL_REVISION: str = "main"
+    INDEXING_TOKENIZER_REVISION: str = "main"
+    INDEXING_MODEL_CACHE_DIR: Path = Path.home() / ".cache" / "infera" / "models"
+    INDEXING_DEVICE: Literal["cpu"] = "cpu"
+    INDEXING_BATCH_SIZE: int = Field(default=32, ge=1, le=256)
+    INDEXING_MAX_SEQUENCE_TOKENS: int = Field(default=256, ge=32, le=256)
+    INDEXING_AUTO_ENABLED: bool = True
+    INDEXING_POLL_INTERVAL_SECONDS: float = Field(default=2.0, gt=0, le=60)
+    INDEXING_HEARTBEAT_INTERVAL_SECONDS: int = Field(default=15, ge=1, le=60)
+    INDEXING_LEASE_TIMEOUT_SECONDS: int = Field(default=90, ge=10, le=3600)
+    INDEXING_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=3)
+    INDEXING_PERSIST_BATCH_SIZE: int = Field(default=250, ge=1, le=2000)
+
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 2
     DB_POOL_TIMEOUT: int = 30
@@ -40,6 +53,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def validate_indexing_lease(self):
+        if self.INDEXING_HEARTBEAT_INTERVAL_SECONDS >= self.INDEXING_LEASE_TIMEOUT_SECONDS:
+            raise ValueError(
+                "INDEXING_HEARTBEAT_INTERVAL_SECONDS must be lower than "
+                "INDEXING_LEASE_TIMEOUT_SECONDS"
+            )
+        return self
 
 
 @lru_cache

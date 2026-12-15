@@ -349,6 +349,17 @@ async def upload_document_version(
             version_id=version_id,
             details={"version_number": next_version_number},
         )
+        if settings.INDEXING_AUTO_ENABLED:
+            from app.modules.rag.indexing.jobs import enqueue_version
+
+            enqueue_version(
+                db,
+                settings,
+                access.organization_id,
+                version_id,
+                access.profile_id,
+                commit=False,
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -498,6 +509,9 @@ def archive_document(
     document.archived_by = access.profile_id
     document.archived_at = now
     document.updated_at = now
+    from app.modules.rag.indexing.jobs import cancel_document_jobs
+
+    cancel_document_jobs(db, document_id)
     _record_activity(db, access, document_id, "DOCUMENT_ARCHIVED")
     db.commit()
     return DocumentLifecycleRead(
@@ -511,6 +525,7 @@ def restore_document(
     db: Session,
     access: DocumentAccess,
     document_id: uuid.UUID,
+    settings: Settings,
 ) -> DocumentLifecycleRead:
     document = _lock_document_and_admin(db, access, document_id)
     if document.lifecycle_status != "ARCHIVED":
@@ -522,6 +537,18 @@ def restore_document(
     document.archived_by = None
     document.archived_at = None
     document.updated_at = datetime.now(UTC)
+    from app.modules.rag.indexing.jobs import sync_document_version_statuses
+    from app.modules.rag.indexing.repositories import get_default_configuration
+
+    configuration = get_default_configuration(db, access.organization_id)
+    if configuration is not None:
+        sync_document_version_statuses(
+            db,
+            access.organization_id,
+            configuration,
+            settings,
+            document_id=document_id,
+        )
     _record_activity(db, access, document_id, "DOCUMENT_RESTORED")
     db.commit()
     return DocumentLifecycleRead(
@@ -602,6 +629,9 @@ async def delete_archived_document(
             )
         document.lifecycle_status = "DELETION_PENDING"
         document.updated_at = datetime.now(UTC)
+        from app.modules.rag.indexing.jobs import cancel_document_jobs
+
+        cancel_document_jobs(db, document_id)
         _record_activity(
             db,
             access,

@@ -48,7 +48,6 @@ const activeNavigation = [
 
 const futureNavigation = [
   { label: 'Knowledge Assistant', icon: CircleHelp },
-  { label: 'Ingestion & Indexing', icon: Database },
   { label: 'Retrieval Playground', icon: Activity },
   { label: 'Evaluation Lab', icon: FlaskConical },
   { label: 'AI Agents', icon: Bot },
@@ -61,6 +60,9 @@ const pageTitles = {
   '/team': 'Team Members',
   '/organization': 'Organization Settings',
   '/profile': 'My Profile',
+  '/indexing': 'Indexing overview',
+  '/indexing/configurations': 'Indexing configurations',
+  '/indexing/runs': 'Indexing runs',
 }
 
 function Brand() {
@@ -80,6 +82,7 @@ function Sidebar({
   onNavigate,
   isPlatformAdmin,
   hasRegistrationRequests,
+  role,
 }) {
   return (
     <>
@@ -113,6 +116,13 @@ function Sidebar({
           <div className="sidebar-section-label sidebar-section-spaced">
             Knowledge
           </div>
+          {role === 'ADMIN' ? (
+            <>
+              <NavItem item={{ label: 'Indexing Overview', path: '/indexing', icon: Database }} onNavigate={onNavigate} />
+              <NavItem item={{ label: 'Indexing Configurations', path: '/indexing/configurations', icon: Settings }} onNavigate={onNavigate} />
+              <NavItem item={{ label: 'Indexing Runs', path: '/indexing/runs', icon: Activity }} onNavigate={onNavigate} />
+            </>
+          ) : null}
           {futureNavigation.map((item) => {
             const Icon = item.icon
             return (
@@ -173,6 +183,7 @@ function NavItem({ item, onNavigate }) {
     <NavLink
       aria-label={item.label}
       className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link-active' : ''}`}
+      end={item.path === '/indexing'}
       onClick={onNavigate}
       to={item.path}
     >
@@ -199,7 +210,8 @@ export default function AppLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const notify = useToast()
-  const title = pageTitles[location.pathname] || 'Overview'
+  const title = pageTitles[location.pathname] ||
+    (location.pathname.startsWith('/indexing/runs/') ? 'Indexing run details' : 'Overview')
   const displayName = profile?.display_name || user?.email || 'Account'
   const email = session?.user?.email || user?.email
 
@@ -226,6 +238,7 @@ export default function AppLayout() {
         isPlatformAdmin={capabilities.is_platform_admin}
         mobileOpen={mobileOpen}
         onNavigate={closeMobileNavigation}
+        role={role}
       />
       <div className="app-main">
         <header className="topbar">

@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, pool
 from app.core.config import get_settings
 from app.modules.documents import models as document_models  # noqa: F401
 from app.modules.identity import models as identity_models  # noqa: F401
+from app.modules.rag import models as rag_models  # noqa: F401
 from db.base import Base
 
 config = context.config
