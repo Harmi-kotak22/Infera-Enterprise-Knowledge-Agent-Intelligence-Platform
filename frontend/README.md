@@ -33,13 +33,13 @@ npm run dev
 
 Build and lint with `npm run build` and `npm run lint`.
 
-## Phase 1 scope
+## Current frontend pages
 
 Available pages are Sign In, Organization Registration and Status, Invitation
 Acceptance, Platform Administration, Overview, Team Members, Organization
-Settings, and My Profile. Knowledge Assistant, Document Library, Ingestion &
-Indexing, Retrieval Playground, Evaluation Lab, and AI Agents are marked Coming
-Soon.
+Settings, My Profile, and Document Library. Organization members can use the
+AI Assistant; organization administrators also have access to Indexing and the
+Retrieval Lab. Evaluation Lab and AI Agents remain marked Coming Soon.
 
 Organization workspace access is granted only after registration approval or
 invitation acceptance. Organization administrators create manual invitation
@@ -54,3 +54,24 @@ the backend enforce the email and assigned role during acceptance.
 
 Configure Supabase Auth confirmation redirects to the frontend origin, and
 allow `/register-organization` and `/accept-invitation` as redirect paths.
+
+## Phase 4 Part 3: Assistant and Retrieval Lab
+
+The AI Assistant is available at `/assistant` and `/assistant/:conversationId`.
+Conversation history is fetched from the authenticated backend and remains
+owner-private; it is not cached in browser storage. The assistant uses the
+backend's non-streaming response contract, permission-filtered document scope,
+source citations, and exact document-version PDF preview.
+
+The administrator-only Retrieval Lab is available at `/retrieval-lab`. It uses
+the existing `/organizations/{organization_id}/retrieval/inspect` endpoint and
+the operational indexing configurations and authorized document APIs. Exact
+search means exhaustive cosine vector search, not exact keyword matching.
+
+Generated answer Markdown is rendered with `react-markdown`, GitHub-flavored
+Markdown support, and sanitization. Raw HTML is not enabled. The backend
+currently does not expose per-message RAG execution diagnostics or evidence
+excerpts in its conversation response, so neither is fabricated by the
+frontend. Citation previews use the authenticated API and the exact cited
+version; the existing PDF preview infrastructure loads an authorized PDF blob
+and releases its object URL when the preview closes.

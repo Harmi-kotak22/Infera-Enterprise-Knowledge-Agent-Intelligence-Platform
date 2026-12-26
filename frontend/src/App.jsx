@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import AuthPage from './auth/AuthPage'
@@ -21,6 +22,9 @@ import ProfilePage from './pages/ProfilePage'
 import TeamPage from './pages/TeamPage'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 import { useWorkspace } from './workspace/useWorkspace'
+
+const AssistantPage = lazy(() => import('./pages/AssistantPage'))
+const RetrievalLabPage = lazy(() => import('./pages/RetrievalLabPage'))
 
 function PublicOnlyRoute() {
   const { session, loading } = useAuth()
@@ -246,6 +250,22 @@ function AppRoutes() {
           <Route element={<RequireOrganization />}>
             <Route element={<AppLayout />}>
               <Route path="/overview" element={<DashboardPage />} />
+              <Route
+                path="/assistant"
+                element={
+                  <Suspense fallback={<FullScreenLoading label="Loading assistant…" />}>
+                    <AssistantPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/assistant/:conversationId"
+                element={
+                  <Suspense fallback={<FullScreenLoading label="Loading assistant…" />}>
+                    <AssistantPage />
+                  </Suspense>
+                }
+              />
               <Route path="/documents" element={<DocumentLibraryPage />} />
               <Route path="/documents/:documentId" element={<DocumentDetailsPage />} />
               <Route element={<RequireIndexingAdministrator />}>
@@ -253,6 +273,14 @@ function AppRoutes() {
                 <Route path="/indexing/configurations" element={<IndexingConfigurationsPage />} />
                 <Route path="/indexing/runs" element={<IndexingRunsPage />} />
                 <Route path="/indexing/runs/:runId" element={<IndexingRunDetailsPage />} />
+                <Route
+                  path="/retrieval-lab"
+                  element={
+                    <Suspense fallback={<FullScreenLoading label="Loading Retrieval Lab…" />}>
+                      <RetrievalLabPage />
+                    </Suspense>
+                  }
+                />
               </Route>
               <Route path="/team" element={<TeamPage />} />
               <Route path="/organization" element={<OrganizationSettingsPage />} />

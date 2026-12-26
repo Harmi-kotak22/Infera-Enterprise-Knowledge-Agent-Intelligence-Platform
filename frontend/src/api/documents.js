@@ -16,6 +16,29 @@ export function listDocuments(organizationId, params = {}) {
   )
 }
 
+export async function listAllActiveDocuments(organizationId) {
+  const firstPage = await listDocuments(organizationId, {
+    page: 1,
+    page_size: 100,
+    lifecycle_status: 'ACTIVE',
+  })
+  if (firstPage.pages <= 1) return firstPage.items
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: firstPage.pages - 1 }, (_, index) =>
+      listDocuments(organizationId, {
+        page: index + 2,
+        page_size: 100,
+        lifecycle_status: 'ACTIVE',
+      }),
+    ),
+  )
+  return [
+    ...firstPage.items,
+    ...remainingPages.flatMap((page) => page.items),
+  ]
+}
+
 export function getDocumentSummary(organizationId) {
   return apiRequest(`${documentBasePath(organizationId)}/summary`)
 }
