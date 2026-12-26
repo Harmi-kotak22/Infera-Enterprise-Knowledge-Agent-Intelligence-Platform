@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
-  CircleHelp,
   Database,
   Files,
   FlaskConical,
@@ -13,6 +12,7 @@ import {
   Menu,
   Network,
   PanelLeftClose,
+  Search,
   ShieldCheck,
   Settings,
   UserRound,
@@ -47,8 +47,6 @@ const activeNavigation = [
 ]
 
 const futureNavigation = [
-  { label: 'Knowledge Assistant', icon: CircleHelp },
-  { label: 'Retrieval Playground', icon: Activity },
   { label: 'Evaluation Lab', icon: FlaskConical },
   { label: 'AI Agents', icon: Bot },
 ]
@@ -56,7 +54,9 @@ const futureNavigation = [
 const pageTitles = {
   '/platform': 'Platform administration',
   '/overview': 'Overview',
+  '/assistant': 'AI Assistant',
   '/documents': 'Document Library',
+  '/retrieval-lab': 'Retrieval Lab',
   '/team': 'Team Members',
   '/organization': 'Organization Settings',
   '/profile': 'My Profile',
@@ -122,6 +122,18 @@ function Sidebar({
               <NavItem item={{ label: 'Indexing Configurations', path: '/indexing/configurations', icon: Settings }} onNavigate={onNavigate} />
               <NavItem item={{ label: 'Indexing Runs', path: '/indexing/runs', icon: Activity }} onNavigate={onNavigate} />
             </>
+          ) : null}
+          {role ? (
+            <NavItem
+              item={{ label: 'AI Assistant', path: '/assistant', icon: Bot }}
+              onNavigate={onNavigate}
+            />
+          ) : null}
+          {role === 'ADMIN' ? (
+            <NavItem
+              item={{ label: 'Retrieval Lab', path: '/retrieval-lab', icon: Search }}
+              onNavigate={onNavigate}
+            />
           ) : null}
           {futureNavigation.map((item) => {
             const Icon = item.icon
@@ -211,7 +223,11 @@ export default function AppLayout() {
   const navigate = useNavigate()
   const notify = useToast()
   const title = pageTitles[location.pathname] ||
-    (location.pathname.startsWith('/indexing/runs/') ? 'Indexing run details' : 'Overview')
+    (location.pathname.startsWith('/indexing/runs/')
+      ? 'Indexing run details'
+      : location.pathname.startsWith('/assistant/')
+        ? 'AI Assistant'
+        : 'Overview')
   const displayName = profile?.display_name || user?.email || 'Account'
   const email = session?.user?.email || user?.email
 
